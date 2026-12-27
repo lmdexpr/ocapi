@@ -13,7 +13,7 @@ val target : (_, _, _) Endpoint.t -> target
 
 val fill : (_, _, _) Endpoint.t -> (string * string) list -> (target, string) result
 (** The target with the [{name}] segments of the path template filled in. A value the server would
-    not accept ({!Endpoint.Path.valid}) is not sent: [Error] with the reason. A name without a
+    not accept ({!Endpoint.segment}) is not sent: [Error] with the reason. A name without a
     value is a bug of the caller: [Invalid_argument]. *)
 
 type request = {

@@ -27,6 +27,7 @@ let body =
 
 let provide = field "provide" expr_payload
 let value = field "value" expr_payload
+let valid = field "valid" expr_payload
 let field_codec = field "codec" expr_payload
 let default = field "default" expr_payload
 let reject = field "reject" expr_payload
@@ -39,7 +40,19 @@ let discriminator =
     (fun property value -> property, value)
 
 let field_names =
-  [ "path"; "query"; "header"; "cookie"; "body"; "provide"; "value"; "codec"; "default"; "reject" ]
+  [
+    "path";
+    "query";
+    "header";
+    "cookie";
+    "body";
+    "provide";
+    "value";
+    "valid";
+    "codec";
+    "default";
+    "reject";
+  ]
 
 let constructor_names = [ "status"; "codec"; "discriminator" ]
 

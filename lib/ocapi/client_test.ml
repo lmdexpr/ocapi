@@ -36,6 +36,44 @@ let test_a_value_the_server_rejects_is_not_sent () =
   |> List.iter @@ fun value ->
      Alcotest.(check bool) value true (Result.is_error (Ocapi.Client.fill tag [ "id", value ]))
 
+let entry_tag valid =
+  Ocapi.Endpoint.make ~meth:`GET "/catalog/{id}/tags/{tag}" ~tags:[] ~summary:"s"
+    Ocapi.Endpoint.(
+      Syntax.(
+        let+ id = Path.string ~valid "id" fst and+ tag = Path.string "tag" snd in
+        id, tag))
+    ~responses:[ echo ]
+
+(* With [valid], the client percent-encodes what the server decodes, and sends only what the
+   server would route back to the same value; the other parameter keeps the default. *)
+let test_valid_values_are_encoded () =
+  let anything = entry_tag (Fun.const true) in
+  let path id = Ocapi.Client.fill anything [ "id", id; "tag", "t1" ] in
+  [
+    "shop:a1", "/catalog/shop:a1/tags/t1";
+    "a b", "/catalog/a%20b/tags/t1";
+    "100%", "/catalog/100%25/tags/t1";
+    "a?b#c", "/catalog/a%3Fb%23c/tags/t1";
+  ]
+  |> List.iter (fun (id, expected) ->
+    Alcotest.(check (result string string))
+      id (Ok expected)
+      (path id |> Result.map (fun (t : Ocapi.Client.target) -> t.path));
+    let segments = expected |> String.split_on_char '/' |> List.filter (fun s -> s <> "") in
+    Alcotest.(check (option (list (pair string string))))
+      ("routes back " ^ id)
+      (Some [ "id", id; "tag", "t1" ])
+      (Ocapi.Endpoint.params anything segments));
+  [ "a/b"; ".."; "."; "" ]
+  |> List.iter (fun id -> Alcotest.(check bool) id true (Result.is_error (path id)));
+  Alcotest.(check bool)
+    "the other parameter keeps the default" true
+    (Result.is_error (Ocapi.Client.fill anything [ "id", "a1"; "tag", "t:1" ]));
+  Alcotest.(check bool)
+    "what valid refuses" true
+    (Result.is_error
+       (Ocapi.Client.fill (entry_tag (String.for_all (( <> ) ' '))) [ "id", "a b"; "tag", "t1" ]))
+
 let test_a_missing_value_is_a_bug () =
   match Ocapi.Client.target tag with
   | _ -> Alcotest.fail "expected Invalid_argument"
@@ -217,6 +255,7 @@ let () =
           Alcotest.test_case "fills the template" `Quick test_fill_fills_the_template;
           Alcotest.test_case "a value the server rejects is not sent" `Quick
             test_a_value_the_server_rejects_is_not_sent;
+          Alcotest.test_case "valid values are encoded" `Quick test_valid_values_are_encoded;
           Alcotest.test_case "a missing value is a bug" `Quick test_a_missing_value_is_a_bug;
         ] );
       ( "request",

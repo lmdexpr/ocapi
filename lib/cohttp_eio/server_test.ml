@@ -179,6 +179,10 @@ let routes =
        id, q, body)
       ~responses:[ echo ]
     |> Ocapi.Server.handle (fun (id, q, body) -> String.concat " " [ id; q; body ]);
+    Ocapi.Endpoint.make ~meth:`GET "/catalog/{id}" ~tags:[] ~summary:"s"
+      (Ocapi.Endpoint.Path.string ~valid:(Fun.const true) "id" Fun.id)
+      ~responses:[ echo ]
+    |> Ocapi.Server.handle Fun.id;
     Ocapi.Endpoint.make ~meth:`GET "/boom" ~tags:[] ~summary:"s"
       (Ocapi.Endpoint.Provide.return ())
       ~responses:[ echo ]
@@ -294,6 +298,40 @@ let test_callback_serves_the_routes () =
     "a header spanning lines is an error, not a split response" (500, None, "")
     (request `GET "/split")
 
+(* A parameter with its own [valid] sees the decoded value; however the request line encodes it, a
+   value never holds '/' or climbs a segment. *)
+let test_a_valid_parameter_sees_the_decoded_value () =
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  with_server ~sw env ~callback:served @@ fun port ->
+  let get target =
+    let flow = Eio.Net.connect ~sw env#net (`Tcp (Eio.Net.Ipaddr.V4.loopback, port)) in
+    Eio.Flow.copy_string
+      (Printf.sprintf "GET %s HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n" target)
+      flow;
+    let response =
+      Eio.Time.with_timeout_exn env#clock 2.0 @@ fun () ->
+      Eio.Buf_read.of_flow ~max_size:1_000_000 flow |> Eio.Buf_read.take_all
+    in
+    let status = String.sub response 9 3 in
+    let rec body_at i = if String.sub response i 4 = "\r\n\r\n" then i + 4 else body_at (i + 1) in
+    let start = body_at 0 in
+    let body = String.sub response start (String.length response - start) in
+    status ^ " " ^ body
+  in
+  [
+    "/catalog/shop:a1", {|200 "shop:a1"|};
+    "/catalog/shop%3Aa1", {|200 "shop:a1"|};
+    "/catalog/a%20b", {|200 "a b"|};
+    "/catalog/a%2Fb", "404 ";
+    "/catalog/a%2fb", "404 ";
+    "/catalog/%2E%2E", "404 ";
+    "/catalog/%2e", "404 ";
+    "/catalog/..", "404 ";
+    "/catalog/a%252Fb", {|200 "a%2Fb"|};
+  ]
+  |> List.iter @@ fun (target, expected) -> Alcotest.(check string) target expected (get target)
+
 (* [run] serves an ocapi function; the port is one the system just handed out and released. *)
 let test_run_serves_the_function () =
   Eio_main.run @@ fun env ->
@@ -343,6 +381,8 @@ let () =
       ( "callback",
         [
           Alcotest.test_case "serves the routes" `Quick test_callback_serves_the_routes;
+          Alcotest.test_case "a valid parameter sees the decoded value" `Quick
+            test_a_valid_parameter_sees_the_decoded_value;
           Alcotest.test_case "run serves the function" `Quick test_run_serves_the_function;
         ] );
     ]

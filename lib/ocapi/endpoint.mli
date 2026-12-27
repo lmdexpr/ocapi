@@ -236,20 +236,35 @@ end
 
 module Path : sig
   val valid : string -> bool
-  (** Whether a value is accepted as a path parameter: a non-empty string of letters, digits,
-      ['_'] and ['-']. No route matches a segment with anything else ([..], percent-encoded
-      characters, ...). *)
+  (** Whether a value is accepted as a path parameter without a [valid] of its own: a non-empty
+      string of letters, digits, ['_'] and ['-']. No route matches a segment with anything else
+      ([..], percent-encoded characters, ...). *)
 
   val value :
     ?description:string ->
+    ?valid:(string -> bool) ->
     ('a, 'd) Value.t ->
     string ->
     ('q -> 'a) ->
     ('q, 'a, 's, 's, 'd) Provide.t
   (** The value of the [{name}] segment of the path template. A segment that does not parse is a
-      404. *)
+      404.
 
-  val string : ?description:string -> string -> ('q -> string) -> ('q, string, 's, 's, 'd) Provide.t
+      Without [valid], a route matches only a segment that passes {!val-valid} as it arrives. With
+      it, the segment is percent-decoded first and a route matches when [valid] accepts the
+      decoded value, which the value then parses. Whatever [valid] accepts, a value that does not
+      decode, is empty, is [.] or [..], or contains ['/'] matches no route. The client
+      percent-encodes the value, except for unreserved characters, [':'] and ['@'], and refuses
+      one the server would not match. [valid] is not documented: say what it accepts in the
+      schema of the {!Value} (a [pattern], say), e.g.
+      [Path.string ~valid:scoped_id "id" (fun r -> r.id)] for a [shop:a1]. *)
+
+  val string :
+    ?description:string ->
+    ?valid:(string -> bool) ->
+    string ->
+    ('q -> string) ->
+    ('q, string, 's, 's, 'd) Provide.t
 end
 
 module Query : sig
@@ -525,7 +540,14 @@ val template : (_, _, _) t -> string
 
 val params : (_, _, _) t -> string list -> (string * string) list option
 (** The path parameters when the segments of a request path match the template: literals must be
-    equal, a [{name}] segment takes any {!Path.valid} value. *)
+    equal, a [{name}] segment takes any {!Path.valid} value, or with the [valid] of its
+    {!Path.value}, any segment whose decoded value it accepts (the decoded value is the
+    parameter's). *)
+
+val segment : (_, _, _) t -> string -> string -> (string, string) result
+(** [segment t name value] is what the client puts in the path for the parameter [name]: the value
+    as it is, or percent-encoded for a parameter with its own [valid] ({!Path.value}). [Error] with
+    the reason for a value {!params} would not take back. *)
 
 val resolve : ('q, _, _) t -> Request.t -> ('q, Reply.t) result
 (** Runs the providers on a request whose [params] are filled. A failing provider's reply carries
