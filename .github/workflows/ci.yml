@@ -36,6 +36,18 @@ jobs:
       - name: Check formatting
         if: runner.os == 'Linux'
         run: |
+          # gitlab.inria.fr serves a bot check instead of archives, so the first
+          # install only solves the tool lock; then fetch those sources from the
+          # opam cache (same sha512) as dune.lock does.
+          dune tools install ocamlformat || true
+          lock=_build/.dev-tools.locks/ocamlformat
+          for f in $(grep -l 'https://gitlab.inria.fr/' "$lock"/*.pkg); do
+            s=$(grep -o 'sha512=[0-9a-f]*' "$f" | head -1 | cut -d= -f2)
+            sed -i "s#https://gitlab.inria.fr/[^ )]*#https://opam.ocaml.org/cache/sha512/${s:0:2}/$s#" "$f"
+          done
+          # dune 3.24.2 looks up a dev tool's extra files in the project lock dir
+          # when the project also locks that package.
+          cp -r "$lock/menhir.files" dune.lock/menhir.20260209.files
           dune tools install ocamlformat
           eval "$(dune tools env)"
           dune build @fmt
