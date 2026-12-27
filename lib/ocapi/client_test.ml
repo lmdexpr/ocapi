@@ -64,7 +64,7 @@ let test_valid_values_are_encoded () =
       ("routes back " ^ id)
       (Some [ "id", id; "tag", "t1" ])
       (Ocapi.Endpoint.params anything segments));
-  [ "a/b"; ".."; "."; "" ]
+  [ "a/b"; ".."; "."; ""; "a\nb"; "a\000" ]
   |> List.iter (fun id -> Alcotest.(check bool) id true (Result.is_error (path id)));
   Alcotest.(check bool)
     "the other parameter keeps the default" true

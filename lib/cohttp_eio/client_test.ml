@@ -127,6 +127,26 @@ let test_a_header_with_a_line_break_is_refused () =
   | _ -> Alcotest.fail "expected Invalid_argument"
   | exception Invalid_argument _ -> ()
 
+(* A value of a parameter with its own [valid] comes back the same through both adapters, however
+   much of it the client percent-encodes. *)
+let test_a_valid_value_travels_back_unchanged () =
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  let entry =
+    Ocapi.Endpoint.make ~meth:`GET "/catalog/{id}" ~tags:[] ~summary:"s"
+      (Ocapi.Endpoint.Path.string ~valid:(Fun.const true) "id" Fun.id)
+      ~responses:[ echo ]
+  in
+  let callback =
+    Ocapi_cohttp_eio.Server.callback (Ocapi.Server.serve [ entry |> Ocapi.Server.handle Fun.id ])
+  in
+  with_server ~sw env ~callback @@ fun base ->
+  [ "shop:a1"; "a b"; "100%"; "a?b#c"; "x+y"; "a%2Fb"; "~u@h" ]
+  |> List.iter @@ fun value ->
+     Alcotest.(check (result string reject))
+       value (Ok value)
+       (run ~env ~base @@ fun () -> Ocapi.Client.call entry value)
+
 let () =
   Alcotest.run "cohttp_eio client"
     [
@@ -139,5 +159,7 @@ let () =
             test_failures_raise_where_the_request_was_performed;
           Alcotest.test_case "a header with a line break is refused" `Quick
             test_a_header_with_a_line_break_is_refused;
+          Alcotest.test_case "a valid value travels back unchanged" `Quick
+            test_a_valid_value_travels_back_unchanged;
         ] );
     ]

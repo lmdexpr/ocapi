@@ -252,11 +252,12 @@ module Path : sig
 
       Without [valid], a route matches only a segment that passes {!val-valid} as it arrives. With
       it, the segment is percent-decoded first and a route matches when [valid] accepts the
-      decoded value, which the value then parses. Whatever [valid] accepts, a value that does not
-      decode, is empty, is [.] or [..], or contains ['/'] matches no route. The client
-      percent-encodes the value, except for unreserved characters, [':'] and ['@'], and refuses
-      one the server would not match. [valid] is not documented: say what it accepts in the
-      schema of the {!Value} (a [pattern], say), e.g.
+      decoded value; the {!Value} then parses the decoded value. Whatever [valid] accepts, a value
+      that does not decode, is empty, is [.] or [..], or contains ['/'] or a control character
+      matches no route; anything else [valid] lets through ([\\], say) reaches the handler. The
+      client percent-encodes the value, except for unreserved characters, [':'] and ['@'], and
+      refuses one the server would not match. [valid] is not in the OpenAPI document: say what it
+      accepts in the schema of the {!Value} (a [pattern], say), e.g.
       [Path.string ~valid:scoped_id "id" (fun r -> r.id)] for a [shop:a1]. *)
 
   val string :

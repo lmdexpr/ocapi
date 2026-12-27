@@ -73,8 +73,23 @@ let test_valid_widens_one_parameter () =
   Alcotest.(check (option reply))
     "valid still refuses" None
     (dispatch ~valid:scoped_id "/api/catalog/Shop:a1/tags");
-  (* Whatever [valid] allows, a value stays within its segment. *)
-  [ "a%2Fb"; "a%2fb"; ".."; "."; "%2E%2E"; "%2e"; "%"; "a%2"; "a%zz"; "%2F" ]
+  (* Whatever [valid] allows, a value stays within its segment and on one line. *)
+  [
+    "a%2Fb";
+    "a%2fb";
+    "..";
+    ".";
+    "%2E%2E";
+    "%2e";
+    "%";
+    "a%2";
+    "a%zz";
+    "%2F";
+    "a%0D%0Ab";
+    "%00";
+    "a%7F";
+    "%09";
+  ]
   |> List.iter @@ fun segment ->
      Alcotest.(check (option reply))
        segment None

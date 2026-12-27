@@ -83,8 +83,8 @@ handler's result, the client puts the decoded value back.
 A path parameter takes letters, digits, `_` and `-` (`Endpoint.Path.valid`); no route matches
 another segment. `Path.value ~valid` widens that for one parameter: the segment is
 percent-decoded and `valid` judges the decoded value, though nothing it allows lets a value hold
-`/` or be `.` or `..`. The client percent-encodes what the server decodes. `valid` is not in the
-document; a `pattern` in the value's schema can say the same.
+`/` or a control character, or be `.` or `..`. The client percent-encodes what the server
+decodes. `valid` is not in the document; a `pattern` in the value's schema can say the same.
 
 ```ocaml
 let scoped_id = String.for_all (function 'a' .. 'z' | '0' .. '9' | ':' | '-' -> true | _ -> false)
@@ -166,7 +166,7 @@ end
   value answers an empty 400; `[@reject e]` replaces that, e.g.
   `[@reject Endpoint.Provide.require_json ~status:400 error (fun _ -> "invalid")]`.
   `[@default e]` makes a query, header or cookie optional. `[@valid f]` on a path parameter
-  is `Path.value ~valid:f` (below).
+  is `Path.value ~valid:f` (above).
 - `[@@deriving responses]` writes `responses`, one case per constructor with its `[@status]`:
   an empty body without a payload, else the payload's codec (`item_codec` for `item`, or
   `[@codec e]`; `[@discriminator ("kind", "item")]` as in `Response.json`). Constructor names

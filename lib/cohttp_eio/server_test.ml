@@ -329,6 +329,8 @@ let test_a_valid_parameter_sees_the_decoded_value () =
     "/catalog/%2e", "404 ";
     "/catalog/..", "404 ";
     "/catalog/a%252Fb", {|200 "a%2Fb"|};
+    "/catalog/a%0D%0Ax:%20y", "404 ";
+    "/catalog/..%5C..", {|200 "..\\.."|};
   ]
   |> List.iter @@ fun (target, expected) -> Alcotest.(check string) target expected (get target)
 

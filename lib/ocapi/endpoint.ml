@@ -282,11 +282,15 @@ module Path = struct
       | c -> Printf.sprintf "%%%02X" (Char.code c))
     |> List.of_seq |> String.concat ""
 
-  (* Whatever [valid] allows, a value stays within its segment: no ['/'], no dot segment. *)
+  (* Whatever [valid] allows, a value stays within its segment (no ['/'], no dot segment) and on
+     one line (no control character). *)
+  let confined v =
+    v <> "" && v <> "." && v <> ".."
+    && not (String.exists (function '/' | '\000' .. '\031' | '\127' -> true | _ -> false) v)
+
   let decoded ~valid segment =
     match percent_decoded segment with
-    | Some v when v <> "" && v <> "." && v <> ".." && (not (String.contains v '/')) && valid v ->
-      Some v
+    | Some v when confined v && valid v -> Some v
     | Some _ | None -> None
 
   let value ?description ?valid (value : (_, _) Value.t) name get =
