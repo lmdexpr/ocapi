@@ -48,6 +48,53 @@ let test_dispatch_matches_the_template () =
   |> List.iter @@ fun value ->
      Alcotest.(check (option reply)) value None (dispatch ("/api/items/" ^ value ^ "/tags"))
 
+let scoped_id = String.for_all (function 'a' .. 'z' | '0' .. '9' | ':' | '-' -> true | _ -> false)
+
+(* [valid] widens what one parameter takes and judges the percent-decoded value; the default stays
+   as it was. *)
+let test_valid_widens_one_parameter () =
+  let entry valid =
+    endpoint "/api/catalog/{id}/tags" (Ocapi.Endpoint.Path.string ?valid "id" Fun.id) [ echo ]
+  in
+  let dispatch ?valid path =
+    Ocapi.Server.dispatch [ entry valid |> Ocapi.Server.handle Fun.id ] (request path)
+  in
+  let found id = Some (Ocapi.Endpoint.Reply.json 200 (`String id)) in
+  Alcotest.(check (option reply)) "default refuses ':'" None (dispatch "/api/catalog/shop:a1/tags");
+  Alcotest.(check (option reply))
+    "default does not decode" None
+    (dispatch "/api/catalog/a%2Db/tags");
+  Alcotest.(check (option reply))
+    "valid takes ':'" (found "shop:a1")
+    (dispatch ~valid:scoped_id "/api/catalog/shop:a1/tags");
+  Alcotest.(check (option reply))
+    "valid sees the decoded value" (found "shop:a1")
+    (dispatch ~valid:scoped_id "/api/catalog/shop%3Aa1/tags");
+  Alcotest.(check (option reply))
+    "valid still refuses" None
+    (dispatch ~valid:scoped_id "/api/catalog/Shop:a1/tags");
+  (* Whatever [valid] allows, a value stays within its segment and on one line. *)
+  [
+    "a%2Fb";
+    "a%2fb";
+    "..";
+    ".";
+    "%2E%2E";
+    "%2e";
+    "%";
+    "a%2";
+    "a%zz";
+    "%2F";
+    "a%0D%0Ab";
+    "%00";
+    "a%7F";
+    "%09";
+  ]
+  |> List.iter @@ fun segment ->
+     Alcotest.(check (option reply))
+       segment None
+       (dispatch ~valid:(Fun.const true) ("/api/catalog/" ^ segment ^ "/tags"))
+
 let test_cases_are_tried_in_order_and_carry_endpoint_headers () =
   let headers : Ocapi.Endpoint.header list =
     [ { name = "X-A"; value = "a"; description = None } ]
@@ -128,6 +175,7 @@ let () =
       ( "dispatch",
         [
           Alcotest.test_case "matches the template" `Quick test_dispatch_matches_the_template;
+          Alcotest.test_case "valid widens one parameter" `Quick test_valid_widens_one_parameter;
           Alcotest.test_case "cases in order, endpoint headers" `Quick
             test_cases_are_tried_in_order_and_carry_endpoint_headers;
           Alcotest.test_case "a failing provider carries the endpoint headers" `Quick

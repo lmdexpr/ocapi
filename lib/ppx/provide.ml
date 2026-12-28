@@ -81,6 +81,7 @@ let field_provider ~loc ~self ~in_template (ld : label_declaration) =
   only_for [ Query; Header; Cookie ] Attributes.default "default";
   only_for [ Query; Header; Cookie; Body ] Attributes.reject "reject";
   only_for [ Body ] Attributes.field_codec "codec";
+  only_for [ Path ] Attributes.valid "valid";
   let parameter module_ =
     let call kind =
       Ast_builder.Default.pexp_ident ~loc
@@ -111,8 +112,13 @@ let field_provider ~loc ~self ~in_template (ld : label_declaration) =
       Location.raise_errorf ~loc "ocapi: the path parameter %s cannot be optional" field;
     if not (List.mem name in_template) then
       Location.raise_errorf ~loc "ocapi: %s is not a parameter of the path template" name;
+    let valid =
+      Attribute.get Attributes.valid ld
+      |> Option.map (fun e -> Labelled "valid", e)
+      |> Option.to_list
+    in
     Ast_builder.Default.pexp_apply ~loc [%expr Ocapi.Endpoint.Path.value]
-      (description
+      (description @ valid
       @ [
           Nolabel, value_of ~loc ld ld.pld_type;
           Nolabel, Ast_builder.Default.estring ~loc name;

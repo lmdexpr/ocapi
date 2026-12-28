@@ -5,9 +5,7 @@ let segment endpoint params segment =
   if n >= 2 && segment.[0] = '{' && segment.[n - 1] = '}' then
     let name = String.sub segment 1 (n - 2) in
     match List.assoc_opt name params with
-    | Some value when Endpoint.Path.valid value -> Ok value
-    | Some value ->
-      Error (Printf.sprintf "%s must contain only letters, digits, '_' and '-', got %S" name value)
+    | Some value -> Endpoint.segment endpoint name value
     | None -> invalid_arg ("no value for " ^ segment ^ " in " ^ Endpoint.template endpoint)
   else
     Ok segment

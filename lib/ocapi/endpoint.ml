@@ -119,6 +119,8 @@ module Provide = struct
     request_body : body option;
     responses : (int * string option) list;
     rejections : (int * (string option * Yojson.Safe.t)) list;
+    (* Path parameters given their own [valid], by name; the others take [Path.valid]. *)
+    path_checks : (string * (string -> bool)) list;
     encode : 'q -> (Encoded.t, string) result;
     resolve : Request.t -> ('a, Reply.t) result;
   }
@@ -132,6 +134,7 @@ module Provide = struct
       request_body = None;
       responses = described responses;
       rejections = [];
+      path_checks = [];
       encode;
       resolve;
     }
@@ -151,6 +154,7 @@ module Provide = struct
       request_body = (match a.request_body with Some _ as r -> r | None -> b.request_body);
       responses = a.responses @ b.responses;
       rejections = a.rejections @ b.rejections;
+      path_checks = a.path_checks @ b.path_checks;
       encode =
         (fun q -> Result.bind (a.encode q) @@ fun x -> b.encode q |> Result.map @@ Encoded.append x);
       resolve =
@@ -240,19 +244,71 @@ module Path = struct
          (function 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '_' | '-' -> true | _ -> false)
          value
 
-  let value ?description (value : (_, _) Value.t) name get =
+  let hex = function
+    | '0' .. '9' as c -> Some (Char.code c - Char.code '0')
+    | 'a' .. 'f' as c -> Some (Char.code c - Char.code 'a' + 10)
+    | 'A' .. 'F' as c -> Some (Char.code c - Char.code 'A' + 10)
+    | _ -> None
+
+  (* [None] for a ['%'] without two hex digits after it. *)
+  let percent_decoded s =
+    let n = String.length s in
+    let decoded = Buffer.create n in
+    let rec go i =
+      if i >= n then
+        Some (Buffer.contents decoded)
+      else if s.[i] <> '%' then (
+        Buffer.add_char decoded s.[i];
+        go (i + 1))
+      else if i + 2 < n then
+        match
+          hex s.[i + 1], hex s.[i + 2]
+        with
+        | Some h, Some l ->
+          Buffer.add_char decoded (Char.chr ((h * 16) + l));
+          go (i + 3)
+        | _ -> None
+      else
+        None
+    in
+    go 0
+
+  (* Unreserved characters, and [':'] and ['@'], which a segment may hold as they are. *)
+  let percent_encoded value =
+    String.to_seq value
+    |> Seq.map (function
+      | ('A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '.' | '_' | '~' | ':' | '@') as c ->
+        String.make 1 c
+      | c -> Printf.sprintf "%%%02X" (Char.code c))
+    |> List.of_seq |> String.concat ""
+
+  (* Whatever [valid] allows, a value stays within its segment (no ['/'], no dot segment) and on
+     one line (no control character). *)
+  let confined v =
+    v <> "" && v <> "." && v <> ".."
+    && not (String.exists (function '/' | '\000' .. '\031' | '\127' -> true | _ -> false) v)
+
+  let decoded ~valid segment =
+    match percent_decoded segment with
+    | Some v when confined v && valid v -> Some v
+    | Some _ | None -> None
+
+  let value ?description ?valid (value : (_, _) Value.t) name get =
     let parameter =
       Provide.parameter ~in_:`Path ~required:true ?description ~schema:value.schema name
     in
-    Provide.checked ~parameters:[ parameter ] ~encode:(fun q ->
-      Value.printed value name (get q)
-      |> Result.map @@ fun s -> { Encoded.empty with params = [ name, s ] })
-    @@ fun (request : Request.t) ->
-    List.assoc_opt name request.params
-    |> Fun.flip Option.bind value.parse
-    |> Option.to_result ~none:(Reply.empty 404)
+    let provider =
+      Provide.checked ~parameters:[ parameter ] ~encode:(fun q ->
+        Value.printed value name (get q)
+        |> Result.map @@ fun s -> { Encoded.empty with params = [ name, s ] })
+      @@ fun (request : Request.t) ->
+      List.assoc_opt name request.params
+      |> Fun.flip Option.bind value.parse
+      |> Option.to_result ~none:(Reply.empty 404)
+    in
+    { provider with Provide.path_checks = Option.fold valid ~none:[] ~some:(fun v -> [ name, v ]) }
 
-  let string ?description name get = value ?description Value.string name get
+  let string ?description ?valid name get = value ?description ?valid Value.string name get
 end
 
 module Query = struct
@@ -720,17 +776,36 @@ end
 let meth t = t.meth
 let template t = t.template
 
+(* Without a [valid] of its own, a parameter takes the segment as it arrives, so that the
+   endpoints that do not ask for more route exactly as before. *)
+let param_value t name segment =
+  match List.assoc_opt name t.provide.Provide.path_checks with
+  | None -> if Path.valid segment then Some segment else None
+  | Some valid -> Path.decoded ~valid segment
+
 let params t path =
   let rec go segments path =
     match segments, path with
     | [], [] -> Some []
     | [], _ :: _ | _ :: _, [] -> None
     | Lit lit :: rest, x :: xs -> if String.equal lit x then go rest xs else None
-    | Param name :: rest, x :: xs when Path.valid x ->
-      go rest xs |> Option.map @@ fun ps -> (name, x) :: ps
-    | Param _ :: _, _ :: _ -> None
+    | Param name :: rest, x :: xs ->
+      param_value t name x
+      |> Fun.flip Option.bind @@ fun v -> go rest xs |> Option.map @@ fun ps -> (name, v) :: ps
   in
   go t.segments path
+
+let segment t name value =
+  match List.assoc_opt name t.provide.Provide.path_checks with
+  | None when Path.valid value -> Ok value
+  | None ->
+    Error (Printf.sprintf "%s must contain only letters, digits, '_' and '-', got %S" name value)
+  | Some valid ->
+    let encoded = Path.percent_encoded value in
+    if Path.decoded ~valid encoded = Some value then
+      Ok encoded
+    else
+      Error (Printf.sprintf "%s: the server does not accept %S in the path" name value)
 
 let with_headers t (reply : Reply.t) =
   { reply with headers = reply.headers @ List.map (fun (h : header) -> h.name, h.value) t.headers }

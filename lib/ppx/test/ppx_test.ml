@@ -88,9 +88,26 @@ module Search = struct
   include Ocapi.Endpoint.Make (Spec)
 end
 
+let scoped_id = String.for_all (function 'a' .. 'z' | '0' .. '9' | ':' | '-' -> true | _ -> false)
+
+module Entry = struct
+  module Spec = struct
+    include Ocapi.Endpoint.Defaults
+
+    type request = { id : string [@valid scoped_id] } [@@deriving provide ~path:"/catalog/{id}"]
+    type result = Found of item [@status 200] [@@deriving responses]
+
+    let meth = `GET
+  end
+
+  include Spec
+  include Ocapi.Endpoint.Make (Spec)
+end
+
 let routes =
   Ocapi.Server.
     [
+      route (module Entry) (fun { id } -> Found { id; name = "entry" });
       route
         (module Search)
         (fun { q; limit = _; session; page } ->
@@ -142,6 +159,15 @@ let test_round_trip () =
     "custom value" true
     (get ~tag:(Tag "y") "a1" = Ok (Get.Not_found { error = "not_found" }));
   Alcotest.(check bool) "no body" true (get "gone" = Ok Get.Gone);
+  Alcotest.(check bool)
+    "a path value of its own" true
+    (Ocapi.Client.invoke (module Entry) { id = "shop:a1" }
+    = Ok (Entry.Found { id = "shop:a1"; name = "entry" }));
+  Alcotest.(check bool)
+    "what valid refuses" true
+    (match Ocapi.Client.invoke (module Entry) { id = "Shop" } with
+    | Error (`Invalid _) -> true
+    | Ok _ | Error _ -> false);
   let search ?limit session =
     Ocapi.Client.invoke (module Search) { q = "ocaml"; limit; session; page = 2 }
   in
