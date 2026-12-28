@@ -29,6 +29,8 @@ jobs:
         with:
           # Keep in sync with the local dune; nightly would make dune.lock churn
           version: 3.24.2
+          # v1 caches hold _build/.dev-tools.locks (see Check formatting)
+          cache-prefix: v2
       - run: dune build
       - run: dune test
       # Run here rather than in a separate job: @fmt needs the locked compiler
@@ -51,3 +53,7 @@ jobs:
           dune tools install ocamlformat
           eval "$(dune tools env)"
           dune build @fmt
+          # Keep the tool lock out of the saved cache: with it in a restored
+          # _build, dune 3.24.2 adds the tool's patched menhir to @pkg-install,
+          # whose patch only exists in the copy above.
+          rm -rf _build/.dev-tools.locks dune.lock/menhir.20260209.files
